@@ -627,6 +627,15 @@
     }
   }
 
+  // Variantes de boss : alien, robot général, seigneur cybernétique, chasseur lourd (gunship).
+  // Le robot et le gunship utilisent la même planche mais des rangées distinctes (aucun mélange).
+  const BOSS_VARIANTS = ['alien', 'robot', 'cyber', 'gunship'];
+  const BOSS_NAMES = { alien: 'BIO-MONSTRE', robot: 'ROBOT GÉNÉRAL', cyber: 'SEIGNEUR CYBERNÉTIQUE', gunship: 'CHASSEUR LOURD' };
+  function bossVariantForLevel(lvl) {
+    const n = BOSS_VARIANTS.length;
+    return BOSS_VARIANTS[(((lvl - 1) % n) + n) % n];
+  }
+
   function spawnEnemy(type) {
     const margin = 90;
     const y = rand(margin, H - margin);
@@ -662,9 +671,9 @@
     } else if (type === 'boss') {
       const size = clamp(Math.min(W, H) * 0.22, 95, 155);
       const bhp = 60 + level * 18;
-      const variants = ['alien', 'robot', 'cyber'];
-      const variant = variants[(level - 1) % variants.length];
-      enemies.push({ type, x: W + size, y: H * 0.5, w: size, h: size * 0.78, hp: bhp, maxHp: bhp, vx: -80, vy: 0, t: 0, fire: 1.0, score: 3000 + level*250, entry: true, hit: 0, phase: 1, variant });
+      const variant = bossVariantForLevel(level);
+      const bSize = variant === 'gunship' ? size * 0.92 : size;
+      enemies.push({ type, x: W + bSize, y: H * 0.5, w: bSize, h: bSize * 0.78, hp: bhp, maxHp: bhp, vx: -80, vy: 0, t: 0, fire: 1.0, score: 3000 + level*250, entry: true, hit: 0, phase: 1, variant });
       sfxBoss();
     }
   }
@@ -831,7 +840,7 @@
     if (lvl >= 2 && bossCooldown <= 0 && !enemies.some(e => e.type === 'boss')) {
       spawnEnemy('boss');
       bossCooldown = cfg.bossCooldown + Math.random() * 8;
-      addFloatText(W*0.5, H*0.45, `⚠ BOSS NIVEAU ${level} ⚠`, '#ff9a7a');
+      addFloatText(W*0.5, H*0.45, `⚠ BOSS : ${BOSS_NAMES[bossVariantForLevel(level)]} ⚠`, '#ff9a7a');
     }
   }
 
@@ -994,8 +1003,11 @@
             spawnExplosion(e.x, e.y, '#ffcf7a', 20, 180);
             sfxWave();
           }
-          e.y = H * 0.5 + Math.sin(e.t * (e.phase===3?1.8:1.1)) * (H * (e.phase===2?0.26:0.20));
-          e.x = targetX + Math.sin(e.t * 0.7) * (e.phase===3?55:30);
+          const isGunship = e.variant === 'gunship';
+          const yFreq = isGunship ? (e.phase === 3 ? 2.1 : 1.5) : (e.phase === 3 ? 1.8 : 1.1);
+          const yAmp = isGunship ? 0.28 : (e.phase === 2 ? 0.26 : 0.20);
+          e.y = H * 0.5 + Math.sin(e.t * yFreq) * (H * yAmp);
+          e.x = targetX + Math.sin(e.t * (isGunship ? 1.5 : 0.7)) * (isGunship ? 85 : (e.phase === 3 ? 55 : 30));
           e.phaseTime = (e.phaseTime || 0) + dt;
           e.fire -= dt;
           if (e.fire <= 0) {
@@ -1625,7 +1637,8 @@
       const variant = e.variant || 'alien';
       const isRobot = variant === 'robot';
       const isCyber = variant === 'cyber';
-      const sp = isCyber ? sprites.bossCyber : (isRobot ? sprites.bossRobot : sprites.boss);
+      const isGunship = variant === 'gunship';
+      const sp = isCyber ? sprites.bossCyber : ((isRobot || isGunship) ? sprites.bossRobot : sprites.boss);
       if (sp && sp.loaded) {
         const phase = e.phase || 1;
         let drew = false;
@@ -1656,7 +1669,9 @@
           const dw = dh; // cases carrées (144x144)
           drew = drawSpriteFrameLayout(sp, row, frame, 0, 0, dw, dh);
         } else if (isRobot && sp.layout) {
-          // layout rows: 0 idle(4),1 arm cannon(6),2 transform(8),3 gunship strafing(4),4 hit(4),5 death(8)
+          // Boss ROBOT GÉNÉRAL — planche 8x6, uniquement les rangées du robot :
+          // 0 idle(4), 1 canon-bras(6), 2 transformation robot(5 premières frames seulement), 4 hit/dégâts(4).
+          // Les frames 5-7 de la rangée 2 et la rangée 3 (gunship) sont réservées au boss chasseur.
           let row = 0, frame = 0;
           if (e.hit > 0) { row = 4; frame = Math.floor(time * 20) % 2; } // hit flash
           else if (e.entry) { row = 0; frame = Math.floor(time * 6) % 4; }
@@ -1664,16 +1679,26 @@
             if (e.fire < 0.35) { row = 1; frame = Math.floor((0.35 - e.fire) / 0.06) % 6; }
             else { row = 0; frame = Math.floor(time * 6) % 4; }
           } else if (phase === 2) {
-            if ((e.phaseTime || 0) < 1.0) { row = 2; frame = Math.floor(((e.phaseTime || 0) / 1.0) * 8); }
-            else { row = 3; frame = Math.floor(time * 8) % 4; }
+            // transition : armure du robot qui s'ouvre (frames 0 à 4 uniquement, jamais l'avion)
+            if ((e.phaseTime || 0) < 1.0) { row = 2; frame = Math.min(4, Math.floor(((e.phaseTime || 0) / 1.0) * 5)); }
+            else { row = 0; frame = Math.floor(time * 8) % 4; }
           } else {
-            row = 3; frame = Math.floor(time * 10) % 4;
-            if (e.fire < 0.25) { row = 1; frame = Math.floor((0.25 - e.fire) / 0.05) % 6; }
+            // phase 3 : robot en fureur, canon plus fréquent (toujours des images de robot)
+            if (e.fire < 0.30) { row = 1; frame = Math.floor((0.30 - e.fire) / 0.05) % 6; }
+            else { row = 0; frame = Math.floor(time * 9) % 4; }
           }
           if (e.hp / e.maxHp < 0.15 && e.hit <= 0) { row = 4; frame = 2 + (Math.floor(time*6)%2); }
           const dh = e.h * 2.6;
           const dw = dh; // cases carrées (144x144)
           drew = drawSpriteFrameLayout(sp, row, frame, 0, 0, dw, dh);
+        } else if (isGunship && sp.layout) {
+          // Boss CHASSEUR LOURD (gunship) — uniquement la rangée 3 (4 frames pures avion) :
+          // 0-1 vol / strafe, 2-3 canons et missiles en action. Aucune image de robot.
+          let frame = Math.floor(time * 7) % 2; // 0 ou 1 en vol
+          if (e.fire < 0.32 && !e.entry) frame = 2 + (Math.floor(time * 12) % 2); // 2 ou 3 pendant le tir
+          const dh = e.h * 2.5;
+          const dw = dh; // cases carrées (144x144)
+          drew = drawSpriteFrameLayout(sp, 3, frame, 0, 0, dw, dh);
         } else {
           // alien boss (4x2)
           let frame = (Math.floor(time * 3 + (e.t||0)) % 2);

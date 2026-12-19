@@ -15,4 +15,5 @@ Petit shoot'em up web style R-Type (single-page), en HTML5 Canvas + JS.
 ## Notes
 
 - Graphismes procéduraux + sprites PNG (dossier `assets/`).
+- Musiques : `assets/title screen.mp3`, `level1.mp3`, `level2.mp3`, `level3.mp3.ogg`, `ending.mp3`.
 - Progression par niveaux (début facile, difficulté croissante).

@@ -132,6 +132,7 @@
         for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
       }
       if (AudioSys.ctx.state === 'suspended') AudioSys.ctx.resume().catch(()=>{});
+      if (!MusicSys.unlocked) { MusicSys.unlocked = true; unlockMusic(); }
     } catch (e) {
       AudioSys.enabled = false;
       console.warn('Audio disabled:', e);
@@ -142,11 +143,16 @@
     AudioSys.enabled = on;
     if (AudioSys.master) AudioSys.master.gain.value = on ? 0.7 : 0;
     btnMute.textContent = on ? '🔊' : '🔇';
+    for (const k in MusicSys.audios) {
+      const a = MusicSys.audios[k];
+      a.muted = !on;
+      if (!on) { try { a.pause(); } catch(_) {} }
+    }
+    if (on) syncGameMusic();
   }
   function toggleAudio() {
     ensureAudio();
     setAudioEnabled(!AudioSys.enabled);
-    if (AudioSys.enabled && !AudioSys.started) startMusic();
   }
   btnMute.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); toggleAudio(); });
   btnPause.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); togglePause(); ensureAudio(); });
@@ -273,6 +279,83 @@
     }
     schedule();
   }
+
+  // --- Musiques (fichiers audio dans assets/, avec repli sur le séquenceur procédural) ---
+  const MusicSys = {
+    tracks: {
+      title:  'assets/title%20screen.mp3',
+      level1: 'assets/level1.mp3',
+      level2: 'assets/level2.mp3',
+      level3: 'assets/level3.mp3.ogg',
+      ending: 'assets/ending.mp3'
+    },
+    audios: {},
+    current: null,
+    currentName: null,
+    volume: 0.5,
+    failed: {},
+    unlocked: false
+  };
+
+  function getMusicAudio(name) {
+    if (MusicSys.audios[name]) return MusicSys.audios[name];
+    const src = MusicSys.tracks[name];
+    if (!src) return null;
+    const a = new Audio(src);
+    a.preload = 'auto';
+    a.loop = (name !== 'ending');
+    a.volume = MusicSys.volume;
+    a.muted = !AudioSys.enabled;
+    a.addEventListener('error', () => {
+      MusicSys.failed[name] = true;
+      if (MusicSys.currentName === name) {
+        MusicSys.current = null;
+        MusicSys.currentName = null;
+        if (state === 'playing' || state === 'paused') startMusic(); // repli procédural
+      }
+    });
+    MusicSys.audios[name] = a;
+    return a;
+  }
+
+  function playMusic(name) {
+    if (!AudioSys.enabled) { MusicSys.currentName = name; return; }
+    if (MusicSys.failed[name]) return;
+    if (MusicSys.currentName === name && MusicSys.current && !MusicSys.current.paused) return;
+    const a = getMusicAudio(name);
+    if (!a) return;
+    for (const k in MusicSys.audios) {
+      if (k !== name) { try { MusicSys.audios[k].pause(); MusicSys.audios[k].currentTime = 0; } catch(_) {} }
+    }
+    MusicSys.current = a;
+    MusicSys.currentName = name;
+    a.muted = false;
+    a.volume = MusicSys.volume;
+    try {
+      if (name === 'ending') a.currentTime = 0;
+      const p = a.play();
+      if (p && p.catch) p.catch(() => { /* autoplay bloqué : relancé au prochain geste */ });
+    } catch(_) {}
+  }
+
+  function levelTrackName(lvl) {
+    if (lvl <= 1) return 'level1';
+    if (lvl === 2) return 'level2';
+    return 'level3';
+  }
+
+  function syncGameMusic() {
+    if (!AudioSys.enabled) return;
+    if (state === 'menu') { playMusic('title'); return; }
+    if (state === 'gameover') { playMusic('ending'); return; }
+    if (state === 'playing' || state === 'paused') { playMusic(levelTrackName(level)); return; }
+  }
+
+  function unlockMusic() {
+    if (!AudioSys.enabled) return;
+    syncGameMusic();
+  }
+
   // --- Input ---
   const keys = {};
   window.addEventListener('keydown', (e) => {
@@ -423,16 +506,22 @@
     addFloatText(W*0.5, H*0.35, 'NIVEAU 1 - VAGUE 1', '#7dffcf');
     addFloatText(W*0.5, H*0.35 + 34, 'Début facile : drones seulement', '#9fd8ff');
     sfxStart();
-    if (AudioSys.enabled) startMusic();
+    syncGameMusic();
   }
   function handleActionPress() {
     if (state === 'menu') startGame();
     else if (state === 'gameover') startGame();
-    else if (state === 'paused') { state = 'playing'; btnPause.textContent = '⏸'; }
+    else if (state === 'paused') { state = 'playing'; btnPause.textContent = '⏸'; syncGameMusic(); }
   }
   function togglePause() {
-    if (state === 'playing') { state = 'paused'; btnPause.textContent = '▶'; }
-    else if (state === 'paused') { state = 'playing'; btnPause.textContent = '⏸'; }
+    if (state === 'playing') {
+      state = 'paused'; btnPause.textContent = '▶';
+      if (MusicSys.current) { try { MusicSys.current.pause(); } catch(_) {} }
+    }
+    else if (state === 'paused') {
+      state = 'playing'; btnPause.textContent = '⏸';
+      syncGameMusic();
+    }
   }
 
   // --- Entities ---
@@ -706,6 +795,7 @@
       const newLevel = currentLevel();
       if (newLevel !== level) {
         level = newLevel;
+        syncGameMusic();
         addFloatText(W*0.5, H*0.35, `NIVEAU ${level}`, '#ffd080');
         addFloatText(W*0.5, H*0.35 + 34, 'Préparez-vous !', '#9fd8ff');
         sfxWave();
@@ -1060,6 +1150,7 @@
 
   function gameOver() {
     state = 'gameover';
+    syncGameMusic();
     best = Math.max(best, score);
     localStorage.setItem('rtype_mini_best', String(best));
     hint.style.opacity = '0.9';
@@ -2045,11 +2136,15 @@
     resize();
     resetGame();
     updateHud();
+    playMusic('title'); // tentative immédiate ; relancée au premier geste si bloquée
     requestAnimationFrame(loop);
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && state === 'playing') { state = 'paused'; btnPause.textContent = '▶'; }
+    if (document.hidden && state === 'playing') {
+      state = 'paused'; btnPause.textContent = '▶';
+      if (MusicSys.current) { try { MusicSys.current.pause(); } catch(_) {} }
+    }
   });
 
   window.addEventListener('error', (e) => {

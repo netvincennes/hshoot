@@ -342,8 +342,8 @@
     mine: { img: new Image(), loaded: false, cols: 4, rows: 2, src: 'assets/mine1-spacewar1.png' },
     turret: { img: new Image(), loaded: false, cols: 4, rows: 2, src: 'assets/tourelle1-spacewar1.png' },
     boss: { img: new Image(), loaded: false, cols: 4, rows: 2, src: 'assets/boss1-spacewar1.png' },
-    bossRobot: { img: new Image(), loaded: false, layout: [4,9,16,4,4,16], rows: 6, src: 'assets/boss-robotgeneral-spacewar1.fixed.png' },
-    bossCyber: { img: new Image(), loaded: false, layout: [4,9,9,16,16,16], rows: 6, src: 'assets/boss-seigneurcyber.fixed.png' },
+    bossRobot: { img: new Image(), loaded: false, cols: 8, layout: [4,6,8,4,4,8], rows: 6, src: 'assets/boss-robotgeneral-spacewar1.png' },
+    bossCyber: { img: new Image(), loaded: false, cols: 8, layout: [4,6,6,8,8,8], rows: 6, src: 'assets/boss-seigneurcyber.png' },
     bonus: { img: new Image(), loaded: false, cols: 4, rows: 2, src: 'assets/bonus-bleu-spacewar1.png' },
     bonusGreen: { img: new Image(), loaded: false, cols: 4, rows: 2, src: 'assets/bonus-vert-spacewar1.png' },
     bonusYellow: { img: new Image(), loaded: false, cols: 4, rows: 2, src: 'assets/bonus-jaune-spacewar1.png' }
@@ -1414,12 +1414,14 @@
   }
 
   // For sprite sheets where each row has a different frame count (layout = [colsRow0, colsRow1, ...])
+  // sp.cols = grid columns in the image (max). sp.layout[row] = actual frames in that row.
   function drawSpriteFrameLayout(sp, row, frame, x, y, dw, dh) {
     if (!sp || !sp.loaded || !sp.layout) return false;
     const rows = sp.layout.length;
     const cols = sp.layout[row] || 1;
+    const gridCols = sp.cols || Math.max(...sp.layout);
     const fh = sp.img.height / rows;
-    const fw = sp.img.width / cols;
+    const fw = sp.img.width / gridCols;
     const f = ((frame % cols) + cols) % cols;
     const sx = f * fw;
     const sy = row * fh;
@@ -1539,8 +1541,8 @@
             else { row = 4; frame = Math.floor(time * 8) % 4; }
           }
           if (e.hp / e.maxHp < 0.15 && e.hit <= 0) { row = 4; frame = 6 + (Math.floor(time * 6) % 2); } // damaged/sparks
-          const dw = e.w * 2.5;
           const dh = e.h * 2.7;
+          const dw = dh; // cases carrées (144x144)
           drew = drawSpriteFrameLayout(sp, row, frame, 0, 0, dw, dh);
         } else if (isRobot && sp.layout) {
           // layout rows: 0 idle(4),1 arm cannon(6),2 transform(8),3 gunship strafing(4),4 hit(4),5 death(8)
@@ -1558,8 +1560,8 @@
             if (e.fire < 0.25) { row = 1; frame = Math.floor((0.25 - e.fire) / 0.05) % 6; }
           }
           if (e.hp / e.maxHp < 0.15 && e.hit <= 0) { row = 4; frame = 2 + (Math.floor(time*6)%2); }
-          const dw = e.w * 2.4;
           const dh = e.h * 2.6;
+          const dw = dh; // cases carrées (144x144)
           drew = drawSpriteFrameLayout(sp, row, frame, 0, 0, dw, dh);
         } else {
           // alien boss (4x2)
